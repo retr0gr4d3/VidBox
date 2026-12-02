@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- VidBox (Avalonia UI). The engine is the native VidBoxCore library from the CMake build (build.cmd on Windows,
+       build.sh on Linux and macOS), copied next to the app: VidBoxCore.dll, libVidBoxCore.so or libVidBoxCore.dylib. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- The machine's own runtime id unless one is passed (-r win-x64, linux-x64, linux-arm64, osx-arm64, osx-x64). -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">$([System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier)</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>VidBox</AssemblyName>
+    <RootNamespace>VidBox.UI</RootNamespace>
+    <!-- Before anything that tests it: MSBuild evaluates properties in order. -->
+    <VbWindows>$(RuntimeIdentifier.StartsWith('win'))</VbWindows>
+    <ApplicationManifest Condition="'$(VbWindows)' == 'true'">app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Where the engine library is: build/ by default; build.cmd / build.sh pass -p:NativeBuildDir for release builds. -->
+    <NativeBuildDir Condition="'$(NativeBuildDir)' == ''">$(MSBuildThisFileDirectory)../../build</NativeBuildDir>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <NativeEngineFile Condition="'$(VbWindows)' == 'true'">VidBoxCore.dll</NativeEngineFile>
+    <NativeEngineFile Condition="'$(RuntimeIdentifier.StartsWith(`linux`))' == 'true'">libVidBoxCore.so</NativeEngineFile>
+    <NativeEngineFile Condition="'$(RuntimeIdentifier.StartsWith(`osx`))' == 'true'">libVidBoxCore.dylib</NativeEngineFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <!-- The engine library and, on Windows, the FFmpeg DLLs it loads. -->
+  <ItemGroup Condition="'$(VbWindows)' == 'true'">
+    <None Include="$(NativeBuildDir)/*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <!-- Linux / macOS: the engine library and FFmpeg's libavcodec / libavutil, which CMake copies next to it. -->
+  <ItemGroup Condition="'$(VbWindows)' != 'true'">
+    <None Include="$(NativeBuildDir)/$(NativeEngineFile)" Link="$(NativeEngineFile)" CopyToOutputDirectory="PreserveNewest" Visible="false"
+          Condition="Exists('$(NativeBuildDir)/$(NativeEngineFile)')" />
+    <None Include="$(NativeBuildDir)/libav*.so.*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(NativeBuildDir)/libav*.dylib" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <Target Name="CheckNativeBuild" BeforeTargets="Build" Condition="!Exists('$(NativeBuildDir)/$(NativeEngineFile)')">
+    <Warning Text="$(NativeBuildDir)/$(NativeEngineFile) not found. Run build.cmd (Windows) or ./build.sh (Linux, macOS) in the repository root first." />
+  </Target>
+
+</Project>

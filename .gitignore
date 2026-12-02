@@ -13,3 +13,16 @@
 # Local files that may hold personal data
 *.log
 settings.json
+
+# .NET build output (Avalonia UI)
+/ui/**/bin/
+/ui/**/obj/
+
+# macOS
+.DS_Store
+
+# Linux/macOS dependencies built by build.sh
+/.vcpkg/
+/.vcpkg-cache/
+/third_party/ffmpeg-*/
+build.log

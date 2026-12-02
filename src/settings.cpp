@@ -1,7 +1,7 @@
 #include "settings.h"
 #include "common.h"
 
-#include <windows.h>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include "json.hpp"
@@ -28,10 +28,15 @@ static void GetEnum(const json& j, const char* key, E& out) {
 }
 
 bool Settings::Load() {
-  std::ifstream f(AppDataDir() + L"\\settings.json");
+  std::ifstream f(AppDataDir() / "settings.json");
   if (!f) return false;
   json j;
   try { f >> j; } catch (...) { return false; }
+  FromJson(j);
+  return true;
+}
+
+void Settings::FromJson(const json& j) {
   GetEnum(j, "mode", mode);
   Get(j, "captureLink", captureLink);
   Get(j, "captureName", captureName);
@@ -74,17 +79,24 @@ bool Settings::Load() {
   Get(j, "srEnabled", srEnabled);
   GetEnum(j, "srTarget", srTarget);
   Get(j, "srMode", srMode);
+  Get(j, "nrEnabled", nrEnabled);
+  Get(j, "nrStyle", nrStyle);
+  Get(j, "nrPreset", nrPreset);
+  Get(j, "nrIntensity", nrIntensity);
+  Get(j, "nrTone", nrTone);
+  Get(j, "nrStructure", nrStructure);
+  Get(j, "nrSkin", nrSkin);
+  Get(j, "nrAutoMask", nrAutoMask);
   Get(j, "keyboardEnabled", keyboardEnabled);
   Get(j, "mouseEnabled", mouseEnabled);
   Get(j, "scrollRate", scrollRate);
   Get(j, "reverseScroll", reverseScroll);
   Get(j, "relativeSense", relativeSense);
   Get(j, "showCursor", showCursor);
-  return true;
 }
 
-bool Settings::Save() const {
-  json j = {
+json Settings::ToJson() const {
+  return {
     {"mode", int(mode)},
     {"captureLink", captureLink}, {"captureName", captureName}, {"captureSubtype", captureSubtype},
     {"captureW", captureW}, {"captureH", captureH}, {"captureFpsNum", captureFpsNum},
@@ -102,16 +114,25 @@ bool Settings::Save() const {
     {"fgQuality", fgQuality}, {"fgBufferMs", fgBufferMs}, {"fgAdaptiveBuffer", fgAdaptiveBuffer},
     {"dupThreshold", dupThreshold}, {"dupDetection", dupDetection}, {"fgMaxGapMs", fgMaxGapMs},
     {"srEnabled", srEnabled}, {"srTarget", int(srTarget)}, {"srMode", srMode},
+    {"nrEnabled", nrEnabled}, {"nrStyle", nrStyle}, {"nrPreset", nrPreset}, {"nrIntensity", nrIntensity},
+    {"nrTone", nrTone}, {"nrStructure", nrStructure}, {"nrSkin", nrSkin}, {"nrAutoMask", nrAutoMask},
     {"keyboardEnabled", keyboardEnabled}, {"mouseEnabled", mouseEnabled},
     {"scrollRate", scrollRate}, {"reverseScroll", reverseScroll},
     {"relativeSense", relativeSense}, {"showCursor", showCursor},
   };
-  std::wstring path = AppDataDir() + L"\\settings.json";
-  std::wstring tmp = path + L".tmp";
+}
+
+bool Settings::Save() const {
+  json j = ToJson();
+  std::filesystem::path path = AppDataDir() / "settings.json";
+  std::filesystem::path tmp = path;
+  tmp += ".tmp";
   {
     std::ofstream f(tmp, std::ios::trunc);
     if (!f) return false;
     f << j.dump(2);
   }
-  return MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+  std::error_code ec;
+  std::filesystem::rename(tmp, path, ec);  // replaces an existing file on every platform
+  return !ec;
 }

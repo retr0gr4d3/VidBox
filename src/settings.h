@@ -1,6 +1,8 @@
 #pragma once
 #include <string>
 
+#include "json.hpp"
+
 enum class VideoLayout { Fit = 0, Stretch = 1, Original = 2 };
 enum class FgTarget { MatchDisplay = 0, X2 = 1, X3 = 2, X4 = 3, Custom = 4 };
 enum class SrTarget { P1440 = 0, P2160 = 1, Window = 2 };
@@ -60,6 +62,16 @@ struct Settings {
   SrTarget srTarget = SrTarget::P1440;
   int srMode = 3;                  // VSR mode index (see vfx.h)
 
+  // DLSS Neural Rendering (nr.h), after super resolution
+  bool nrEnabled = false;
+  int nrStyle = 1;                 // 0 default, 1 natural, 2 cinematic, 3+ experimental
+  int nrPreset = 3;                // model preset 0..3
+  float nrIntensity = 1.0f;        // 0..2
+  float nrTone = 1.0f;             // 0..2
+  float nrStructure = 1.0f;        // 0..2
+  float nrSkin = -1.0f;            // 0..2, or -1 for the model's default
+  bool nrAutoMask = false;
+
   // Input
   bool keyboardEnabled = true;
   bool mouseEnabled = true;
@@ -70,6 +82,9 @@ struct Settings {
 
   bool Load();
   bool Save() const;
+  // Same keys as settings.json. FromJson ignores missing or mistyped keys.
+  nlohmann::json ToJson() const;
+  void FromJson(const nlohmann::json& j);
 };
 
 Settings& GetSettings();

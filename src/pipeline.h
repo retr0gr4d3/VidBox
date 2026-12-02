@@ -1,7 +1,8 @@
 #pragma once
 #include "common.h"
 #include "decoder.h"
-#include "kernels.h"
+#include "gpu/kernels.h"
+#include "nr.h"
 #include "vfx.h"
 
 #include <array>
@@ -35,6 +36,8 @@ struct PipelineStats {
   bool hwDecode = false;
   std::string decoderName;  // "NVDEC", "software", "MJPEG (CPU)", "YUY2 (GPU)", ...
   std::string srState;      // "", "Preparing...", "Active", or an error
+  double nrMs = 0;          // DLSS Neural Rendering time per frame
+  std::string nrState;      // "", "Preparing...", "Active", or an error
   double uniqueInterval = 0;
   double kvmInterval = 0;
   float lastDiff = 0;       // last mean luma difference (for tuning duplicate detection)
@@ -62,7 +65,7 @@ class Pipeline {
     bool starved = false; // content time ran past the newest frame
   };
 
-  bool Init(int cudaDevice, std::string* err);
+  bool Init(int gpuDevice, std::string* err);
   void Shutdown();
 
   // Media thread.
@@ -89,9 +92,11 @@ class Pipeline {
   int AcquireFreeSlotLocked();
   void UpdateSuperRes(int inW, int inH);
   void SetSrState(const std::string& s) { std::lock_guard<std::mutex> l(statMu_); srState_ = s; }
+  void UpdateNeuralRender(int w, int h);
+  void SetNrState(const std::string& s) { std::lock_guard<std::mutex> l(statMu_); nrState_ = s; }
 
   int device_ = 0;
-  cudaStream_t decStream_ = nullptr;
+  GpuStream decStream_ = nullptr;
   VideoDecoder decoder_;
   VideoDecoder mjpeg_;           // opened on first MJPEG frame
   uint8_t* rawStage_ = nullptr;  // device copy of an uncompressed capture frame
@@ -121,10 +126,17 @@ class Pipeline {
   std::string srState_;
   int srFailKey_[5] = {-1, -1, -1, -1, -1};
 
+  // DLSS Neural Rendering (same async start as super resolution)
+  std::unique_ptr<NeuralRender> nr_;
+  std::future<std::unique_ptr<NeuralRender>> nrPending_;
+  int nrPendingKey_[3] = {};
+  int nrFailKey_[3] = {-1, -1, -1};
+  std::string nrState_;
+
   // stats (guarded by statMu_: written on the media thread, read on the render thread)
   std::mutex statMu_;
   RateCounter kvmRate_, uniqueRate_;
-  Ema decodeMs_, srMs_;
+  Ema decodeMs_, srMs_, nrMs_;
   int decodedW_ = 0, decodedH_ = 0, outW_ = 0, outH_ = 0;
   float lastDiff_ = 0;
 };

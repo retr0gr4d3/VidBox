@@ -4,32 +4,37 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
-bool Pipeline::Init(int cudaDevice, std::string* err) {
-  device_ = cudaDevice;
-  cudaSetDevice(device_);
-  if (cudaStreamCreate(&decStream_) != cudaSuccess) { if (err) *err = "cudaStreamCreate failed"; return false; }
-  cudaMalloc(&dDiff_, sizeof(unsigned long long) * 2);
-  cudaMallocHost(&hDiff_, sizeof(unsigned long long) * 2);
+bool Pipeline::Init(int gpuDevice, std::string* err) {
+  device_ = gpuDevice;
+  gpu::SetDevice(device_);
+  decStream_ = gpu::CreateStream();
+  if (!decStream_) { if (err) *err = "Could not create a GPU stream"; return false; }
+  dDiff_ = static_cast<unsigned long long*>(gpu::Alloc(sizeof(unsigned long long) * 2));
+  hDiff_ = static_cast<unsigned long long*>(gpu::AllocHost(sizeof(unsigned long long) * 2));
+  if (!dDiff_ || !hDiff_) { if (err) *err = "Out of GPU memory"; return false; }
   return decoder_.Init(device_, decStream_, err);
 }
 
 void Pipeline::Shutdown() {
   if (srPending_.valid()) srPending_.wait();
   sr_.reset();
+  if (nrPending_.valid()) nrPending_.wait();
+  nr_.reset();
   decoder_.Shutdown();
   mjpeg_.Shutdown();
-  if (rawStage_) cudaFree(rawStage_);
+  if (rawStage_) gpu::Free(rawStage_);
   rawStage_ = nullptr;
   rawStageSize_ = 0;
   raw_.Free();
   lastRaw_.Free();
   for (auto& s : slots_) s.Free();
-  if (dDiff_) cudaFree(dDiff_);
-  if (hDiff_) cudaFreeHost(hDiff_);
+  if (dDiff_) gpu::Free(dDiff_);
+  if (hDiff_) gpu::FreeHost(hDiff_);
   dDiff_ = nullptr;
   hDiff_ = nullptr;
-  if (decStream_) cudaStreamDestroy(decStream_);
+  if (decStream_) gpu::DestroyStream(decStream_);
   decStream_ = nullptr;
 }
 
@@ -89,10 +94,10 @@ void Pipeline::UpdateSuperRes(int inW, int inH) {
   sr_.reset();
   memcpy(srPendingKey_, key, sizeof(key));
   SetSrState("Preparing...");
-  cudaStream_t stream = decStream_;
+  GpuStream stream = decStream_;
   int dev = device_;
   srPending_ = std::async(std::launch::async, [=]() {
-    cudaSetDevice(dev);
+    gpu::SetDevice(dev);
     auto sr = std::make_unique<SuperRes>();
     std::string err;
     if (!sr->Init(inW, inH, outW, outH, mode, stream, &err)) {
@@ -103,13 +108,51 @@ void Pipeline::UpdateSuperRes(int inW, int inH) {
   });
 }
 
+void Pipeline::UpdateNeuralRender(int w, int h) {
+  const Settings& s = GetSettings();
+  if (nrPending_.valid() && nrPending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto nr = nrPending_.get();
+    if (nr && nr->Ready()) { nr_ = std::move(nr); SetNrState("Active"); }
+    else {
+      memcpy(nrFailKey_, nrPendingKey_, sizeof(nrFailKey_));
+      std::string why = NrStatus();
+      SetNrState(why.empty() ? "Failed to start (see log)" : why);
+    }
+  }
+  if (!s.nrEnabled) {
+    nr_.reset();
+    SetNrState({});
+    return;
+  }
+  int preset = std::clamp(s.nrPreset, 0, 3);
+  int key[3] = {w, h, preset};
+  if (nr_ && nr_->Matches(w, h, preset)) return;
+  if (memcmp(key, nrFailKey_, sizeof(key)) == 0) return;  // already failed with these settings
+  if (nrPending_.valid()) return;                          // start in progress
+  nr_.reset();
+  memcpy(nrPendingKey_, key, sizeof(key));
+  SetNrState("Preparing...");
+  GpuStream stream = decStream_;
+  int dev = device_;
+  nrPending_ = std::async(std::launch::async, [=]() {
+    gpu::SetDevice(dev);
+    auto nr = std::make_unique<NeuralRender>();
+    std::string err;
+    if (!nr->Init(w, h, preset, stream, &err)) {
+      LogF("neural rendering init failed: %s", err.c_str());
+      return std::unique_ptr<NeuralRender>();
+    }
+    return nr;
+  });
+}
+
 void Pipeline::OnPacket(const uint8_t* data, size_t len, bool keyframe, double arrival) {
-  cudaSetDevice(device_);
+  gpu::SetDevice(device_);
   double t0 = NowSec();
   if (!decoder_.Decode(data, len, raw_)) return;
   {
     std::lock_guard<std::mutex> sl(statMu_);
-    decoderName_ = decoder_.HardwareAccelerated() ? "NVDEC" : "software";
+    decoderName_ = decoder_.Name();
   }
   ProcessDecoded(keyframe, arrival, t0);
 }
@@ -137,11 +180,12 @@ bool Pipeline::ConvertRaw(const RawFrame& f, std::string* name) {
   int pitch = f.pitch < 0 ? -f.pitch : f.pitch;
   size_t need = f.size;
   if (rawStageSize_ < need) {
-    if (rawStage_) cudaFree(rawStage_);
-    if (cudaMalloc(&rawStage_, need) != cudaSuccess) { rawStage_ = nullptr; rawStageSize_ = 0; return false; }
+    if (rawStage_) gpu::Free(rawStage_);
+    rawStage_ = static_cast<uint8_t*>(gpu::Alloc(need));
+    if (!rawStage_) { rawStageSize_ = 0; return false; }
     rawStageSize_ = need;
   }
-  cudaMemcpyAsync(rawStage_, f.data, need, cudaMemcpyHostToDevice, decStream_);
+  gpu::Copy1D(rawStage_, f.data, need, gpu::Copy::HostToDevice, decStream_);
   const uint8_t* d = rawStage_;
   switch (f.format) {
     case RawFormat::NV12:
@@ -172,12 +216,12 @@ bool Pipeline::ConvertRaw(const RawFrame& f, std::string* name) {
     default:
       return false;
   }
-  cudaStreamSynchronize(decStream_);
+  gpu::Sync(decStream_);
   return true;
 }
 
 void Pipeline::OnRawFrame(const RawFrame& f, double arrival) {
-  cudaSetDevice(device_);
+  gpu::SetDevice(device_);
   double t0 = NowSec();
   std::string name;
   if (!ConvertRaw(f, &name)) return;
@@ -210,8 +254,8 @@ void Pipeline::ProcessDecoded(bool keyframe, double arrival, double t0) {
   bool sizeChanged = !lastRawValid_ || lastRaw_.width != raw_.width || lastRaw_.height != raw_.height;
   if (s.dupDetection && !sizeChanged) {
     int samples = LaunchFrameDiff(raw_, lastRaw_, dDiff_, decStream_);
-    cudaMemcpyAsync(hDiff_, dDiff_, sizeof(unsigned long long) * 2, cudaMemcpyDeviceToHost, decStream_);
-    cudaStreamSynchronize(decStream_);
+    gpu::Copy1D(hDiff_, dDiff_, sizeof(unsigned long long) * 2, gpu::Copy::DeviceToHost, decStream_);
+    gpu::Sync(decStream_);
     double mean = samples ? double(hDiff_[0]) / samples : 0.0;
     double changed = samples ? double(hDiff_[1]) / samples : 0.0;
     lastDiff_ = float(mean);
@@ -227,9 +271,8 @@ void Pipeline::ProcessDecoded(bool keyframe, double arrival, double t0) {
   int outW = lastRaw_.width, outH = lastRaw_.height;
   bool useSr = sr_ && sr_->Ready();
   if (useSr) {
-    // The SR object knows its output size; derive it from the settings key it was created with.
-    outW = srPendingKey_[2];
-    outH = srPendingKey_[3];
+    outW = sr_->OutWidth();
+    outH = sr_->OutHeight();
   }
 
   int slot;
@@ -248,13 +291,31 @@ void Pipeline::ProcessDecoded(bool keyframe, double arrival, double t0) {
     if (dst.width != lastRaw_.width || dst.height != lastRaw_.height) {
       if (!dst.Alloc(lastRaw_.width, lastRaw_.height)) return;
     }
-    cudaMemcpy2DAsync(dst.ptr, dst.pitch, lastRaw_.ptr, lastRaw_.pitch, size_t(dst.width) * 4, dst.height,
-                      cudaMemcpyDeviceToDevice, decStream_);
+    gpu::Copy2D(dst.ptr, dst.pitch, lastRaw_.ptr, lastRaw_.pitch, size_t(dst.width) * 4, dst.height,
+                gpu::Copy::DeviceToDevice, decStream_);
   }
-  cudaStreamSynchronize(decStream_);
+  gpu::Sync(decStream_);
+  double t3 = NowSec();
+
+  // DLSS Neural Rendering on the final-size frame. Each frame is processed on its own (reset): there are no
+  // motion vectors for captured video, so the model's temporal history would smear motion.
+  UpdateNeuralRender(dst.width, dst.height);
+  bool nrOk = false;
+  if (nr_ && nr_->Ready()) {
+    NrParams np;
+    np.style = std::max(0, s.nrStyle);
+    np.intensity = std::clamp(s.nrIntensity, 0.0f, 2.0f);
+    np.tone = std::clamp(s.nrTone, 0.0f, 2.0f);
+    np.structure = std::clamp(s.nrStructure, 0.0f, 2.0f);
+    np.skin = s.nrSkin < 0 ? -1.0f : std::min(s.nrSkin, 2.0f);
+    np.autoMask = s.nrAutoMask;
+    nrOk = nr_->Run(dst, dst, np, true);
+    gpu::Sync(decStream_);
+  }
   {
     std::lock_guard<std::mutex> sl(statMu_);
-    if (srOk) srMs_.Add((NowSec() - t2) * 1000, 0.05);
+    if (srOk) srMs_.Add((t3 - t2) * 1000, 0.05);
+    if (nrOk) nrMs_.Add((NowSec() - t3) * 1000, 0.05);
     outW_ = dst.width;
     outH_ = dst.height;
   }
@@ -366,6 +427,8 @@ PipelineStats Pipeline::Stats() {
   st.hwDecode = decoder_.HardwareAccelerated();
   st.decoderName = decoderName_;
   st.srState = srState_;
+  st.nrMs = nrMs_.value;
+  st.nrState = nrState_;
   st.lastDiff = lastDiff_;
   std::lock_guard<std::mutex> lk(mu_);
   st.uniqueInterval = uniqueInterval_;
