@@ -26,6 +26,10 @@ public sealed class EngineState
     public bool VfxAvailable { get; set; }
     public string VfxSdkDir { get; set; } = "";
     public List<string> VsrModes { get; set; } = new();
+    public bool NrCompiledIn { get; set; }         // this build has DLSS Neural Rendering
+    public bool NrAvailable { get; set; }          // ... and a device it can run on
+    public bool NrRuntimePresent { get; set; }     // the user's nvngx_dlssnr.dll is in place
+    public string NrRuntimeDir { get; set; } = "";
     public bool HasVideo { get; set; }
     public VideoMessageState VideoMessage { get; set; } = new();
     public KvmState Kvm { get; set; } = new();
@@ -153,6 +157,8 @@ public sealed class StatsState
     public bool HwDecode { get; set; }
     public string DecoderName { get; set; } = "";
     public string SrState { get; set; } = "";
+    public double NrMs { get; set; }
+    public string NrState { get; set; } = "";
     public double UniqueInterval { get; set; }
     public double KvmInterval { get; set; }
     public float LastDiff { get; set; }

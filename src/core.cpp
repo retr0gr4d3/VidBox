@@ -684,6 +684,59 @@ int RunSelfTest(App& app) {
     LogF("selftest: SR mode %d 1080p->%dx%d: %.2f ms/frame", m, sr.OutWidth(), sr.OutHeight(),
          (NowSec() - t0) * 1000 / 30);
   }
+
+  // Renderer: GPU image -> display texture -> draw -> present, on the (hidden) video view.
+  {
+    app.renderer.Resize(1280, 720);
+    int uploads = 0, presents = 0;
+    double t0 = NowSec();
+    const int N = 60;
+    for (int i = 0; i < N; ++i) {
+      if (app.renderer.UploadVideo(i & 1 ? b : a, st)) ++uploads;
+      app.renderer.BeginFrame(0.0f, 0.0f, 0.0f);
+      app.renderer.DrawVideo(0, 0, 1280, 720);
+      if (app.renderer.Present(false) != Renderer::PresentResult::Error) ++presents;
+    }
+    gpu::Sync(st);
+    LogF("selftest: renderer %d/%d uploads, %d/%d presents, %.2f ms/frame", uploads, N, presents, N,
+         (NowSec() - t0) * 1000 / N);
+    if (uploads != N || presents != N) ++failures;
+    app.renderer.ClearVideo();
+  }
+
+  // DLSS Neural Rendering: only when this build has it and the user has supplied the runtime.
+  if (!NrCompiledIn()) {
+    LogF("selftest: DLSS NR not in this build (skipped)");
+  } else if (!NrRuntimePresent()) {
+    LogF("selftest: DLSS NR skipped: no nvngx_dlssnr.dll in %s", NrRuntimeDir().c_str());
+  } else {
+    const int sizes[][2] = {{W, H}, {2560, 1440}, {3840, 2160}};
+    for (auto& sz : sizes) {
+      NeuralRender nr;
+      std::string err;
+      double t0 = NowSec();
+      if (!nr.Init(sz[0], sz[1], 3, st, &err)) { LogF("selftest: DLSS NR init FAILED: %s", err.c_str()); ++failures; break; }
+      LogF("selftest: DLSS NR %dx%d init %.0f ms", sz[0], sz[1], (NowSec() - t0) * 1000);
+      GpuImage in, o;
+      in.Alloc(sz[0], sz[1]);
+      o.Alloc(sz[0], sz[1]);
+      gpu::Memset2D(in.ptr, in.pitch, 90, size_t(sz[0]) * 4, sz[1], st);
+      NrParams np;
+      bool ok = true;
+      for (int i = 0; i < 3; ++i) ok = nr.Run(in, o, np, true) && ok;  // warm up
+      gpu::Sync(st);
+      t0 = NowSec();
+      for (int i = 0; i < 20; ++i) ok = nr.Run(in, o, np, true) && ok;
+      gpu::Sync(st);
+      double ms = (NowSec() - t0) * 1000 / 20;
+      unsigned char px[4] = {};
+      gpu::Copy1D(px, o.ptr + (sz[1] / 2) * o.pitch + (sz[0] / 2) * 4, 4, gpu::Copy::DeviceToHost, st);
+      gpu::Sync(st);
+      LogF("selftest: DLSS NR %dx%d: %.2f ms/frame%s, mid pixel 90,90,90 -> %u,%u,%u", sz[0], sz[1], ms,
+           ok ? "" : " (Run FAILED)", px[0], px[1], px[2]);
+      if (!ok) ++failures;
+    }
+  }
   LogF("=== self test done, %d failure(s) ===", failures);
   return failures ? 1 : 0;
 }

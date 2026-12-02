@@ -79,6 +79,14 @@ void Settings::FromJson(const json& j) {
   Get(j, "srEnabled", srEnabled);
   GetEnum(j, "srTarget", srTarget);
   Get(j, "srMode", srMode);
+  Get(j, "nrEnabled", nrEnabled);
+  Get(j, "nrStyle", nrStyle);
+  Get(j, "nrPreset", nrPreset);
+  Get(j, "nrIntensity", nrIntensity);
+  Get(j, "nrTone", nrTone);
+  Get(j, "nrStructure", nrStructure);
+  Get(j, "nrSkin", nrSkin);
+  Get(j, "nrAutoMask", nrAutoMask);
   Get(j, "keyboardEnabled", keyboardEnabled);
   Get(j, "mouseEnabled", mouseEnabled);
   Get(j, "scrollRate", scrollRate);
@@ -106,6 +114,8 @@ json Settings::ToJson() const {
     {"fgQuality", fgQuality}, {"fgBufferMs", fgBufferMs}, {"fgAdaptiveBuffer", fgAdaptiveBuffer},
     {"dupThreshold", dupThreshold}, {"dupDetection", dupDetection}, {"fgMaxGapMs", fgMaxGapMs},
     {"srEnabled", srEnabled}, {"srTarget", int(srTarget)}, {"srMode", srMode},
+    {"nrEnabled", nrEnabled}, {"nrStyle", nrStyle}, {"nrPreset", nrPreset}, {"nrIntensity", nrIntensity},
+    {"nrTone", nrTone}, {"nrStructure", nrStructure}, {"nrSkin", nrSkin}, {"nrAutoMask", nrAutoMask},
     {"keyboardEnabled", keyboardEnabled}, {"mouseEnabled", mouseEnabled},
     {"scrollRate", scrollRate}, {"reverseScroll", reverseScroll},
     {"relativeSense", relativeSense}, {"showCursor", showCursor},

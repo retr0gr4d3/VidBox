@@ -1,7 +1,8 @@
 # VidBox
 
 Native Windows client for the GL.iNet GLKVM and for HDMI capture cards (formerly KVMBox). It replaces the browser and renders on the NVIDIA GPU, adding
-NVIDIA Video Frame Generation (VFG) and Video Super Resolution (VSR) for console play.
+NVIDIA Video Frame Generation (VFG) and Video Super Resolution (VSR) for console play, and optionally DLSS 5 Neural
+Rendering (NR).
 
 **Platforms.** Windows is the tested platform. VidBox also builds for Linux (x64, arm64; NVIDIA GPU) and macOS
 (Apple silicon, Intel), with the same engine on platform backends. Linux uses OpenGL, V4L2 and NVDEC. macOS uses
@@ -76,6 +77,23 @@ third_party\ffmpeg\
 The DLL major versions (`avcodec-62`, `avutil-60`) must match the 8.1 headers. A different FFmpeg major version
 will not work as a drop-in replacement.
 
+#### 3. NVIDIA NGX SDK → `sdk\ngx` (optional: DLSS 5 Neural Rendering)
+
+Without it VidBox builds normally, just without Neural Rendering (CMake prints `DLSS Neural Rendering: off`).
+
+From NVIDIA's [DLSS SDK](https://github.com/NVIDIA/DLSS) (310.9 or later), copy `include\` and
+`lib\Windows_x86_64\x64\nvsdk_ngx_d.lib` so that the folder looks like this:
+
+```
+sdk\ngx\
+  include\                       nvsdk_ngx.h, nvsdk_ngx_defs.h, ...
+  lib\Windows_x86_64\x64\        nvsdk_ngx_d.lib
+```
+
+The SDK is under NVIDIA's license, like the Video Effects SDK, so it isn't in this repository. Only the headers and
+that one static library are needed: VidBox doesn't ship any NGX DLLs. Each user supplies the Neural Rendering
+runtime themselves (see [DLSS 5 Neural Rendering](#dlss-5-neural-rendering)).
+
 #### Created automatically (nothing to download)
 
 - `vcpkg_installed\`: libdatachannel and OpenSSL, built by vcpkg from `vcpkg.json` on the first `build.cmd` run.
@@ -117,6 +135,7 @@ The zip contains:
 | `VidBoxCore.dll` | The engine, built without the SDK fallback path, so it loads the Video Effects runtime only from `vfx\` |
 | other `*.dll` | The FFmpeg DLLs the engine uses (found with `dumpbin`) and the Visual C++ runtime (app-local, so no VC++ Redistributable is needed) |
 | `vfx\bin`, `vfx\features` | The Video Effects runtime and only the two features VidBox uses, with NVIDIA's license files |
+| `dlss\` | Empty, with a README. Users put their own `nvngx_dlssnr.dll` here to use Neural Rendering; packaging refuses to include it |
 | `licenses\` | FFmpeg (LGPL), nlohmann/json, the NuGet packages in the app (Avalonia, SkiaSharp, ...) and the vcpkg packages that are statically linked (libdatachannel, OpenSSL, ...) |
 
 Packaging is done by `scripts\package.ps1`. To check a package, extract it somewhere else and run
@@ -148,7 +167,7 @@ Settings and logs are in `~/.config/VidBox` (Linux) and `~/Library/Application S
 | `ui\VidBox.UI` → `VidBox.exe` | The app, written with [Avalonia](https://avaloniaui.net/) (.NET 10). Laid out like the VS Code workbench: activity bar, sidebar views, the video in the middle, a performance panel (Ctrl+J) and a status bar |
 | `src\` → `VidBoxCore.dll` | The engine: sources, decoding, frame generation, super resolution, pacing, audio, input. The app drives it through a small JSON C API (`src\vidbox_api.h`) |
 
-The engine runs on its own thread and owns the video window (the D3D11 swap chain on the NVIDIA GPU, paced to the
+The engine runs on its own thread and owns the video window (the D3D12 swap chain on the NVIDIA GPU, paced to the
 display), which the app hosts as a native child window. Keyboard and mouse over the video go straight to the engine.
 Nothing can be drawn over a native child window, so the sidebar and panel sit beside the video, and notifications
 and the full screen exit bar are popups.
@@ -194,7 +213,8 @@ build\app\VidBox.exe --capture-test
 | H.264 decode on NVDEC, NV12 to RGBA in CUDA | `src/decoder.cpp`, `src/kernels.cu` |
 | Repeated-frame detection, cadence timestamps, VSR | `src/pipeline.cpp` |
 | VFG timestep interpolation paced to the monitor's refresh | `src/core.cpp` (`UpdateVideo`) |
-| D3D11 on the RTX GPU, CUDA/D3D interop | `src/renderer.cpp` |
+| DLSS 5 Neural Rendering (NGX feature 18) on each real frame, after VSR | `src/platform/win32/nr_ngx.cpp`, `src/pipeline.cpp` |
+| D3D12 on the RTX GPU, CUDA/D3D12 interop (shared textures and fences) | `src/platform/win32/renderer_d3d12.cpp` |
 | Engine thread, video window, C API for the app | `src/vidbox_api.cpp`, `src/core.cpp` |
 | UI (Avalonia, VS Code-style workbench) | `ui/VidBox.UI` |
 
@@ -207,6 +227,25 @@ buffer) in the past and asks VFG for the exact in-between moment. The added late
 The KVM's self-signed TLS certificate is pinned on first login. The password is sent only after the certificate
 matches. If you choose to remember the password, it is stored encrypted with Windows DPAPI under
 `%APPDATA%\VidBox\settings.json`.
+
+## DLSS 5 Neural Rendering
+
+NVIDIA's DLSS Neural Rendering relights each frame and adds material and surface detail. VidBox runs it on every
+real game frame after super resolution, at the same resolution, so frame generation interpolates between enhanced
+frames. The controls are in the Super resolution panel: style (Natural, Cinematic, Default, experimental),
+intensity, lighting, detail, skin detail, an automatic HUD mask, and the model preset.
+
+- **Runtime.** VidBox doesn't include NVIDIA's NR runtime. Put your own `nvngx_dlssnr.dll` in the `dlss` folder
+  next to `VidBox.exe` (dev builds: `build\app\dlss\`) and restart VidBox. If the file is missing, the panel shows
+  where it looks.
+- **How it runs.** Through NVIDIA's public NGX API on VidBox's D3D12 device, under VidBox's own NGX project ID. The
+  NVIDIA driver loads the runtime from the `dlss` folder and decides whether the GPU and driver may run it. No
+  Streamline and no wrappers. If the driver refuses, the panel shows its reason.
+- **Cost** (RTX 5070 Ti, driver 621.24, runtime 310.8): about 5.4 ms per frame at 1080p, 7.5 ms at 1440p and 16 ms at
+  4K. With 4K super resolution on, NR runs at 4K.
+- **Limitation.** Each frame is processed on its own. The model can use motion vectors to stay stable over time, but
+  captured video has none, so none are passed yet. An optical-flow source for them could be added later.
+- **Check it.** When the runtime is in place, `VidBox.exe --selftest` also times NR at 1080p, 1440p and 4K.
 
 ## Not done yet
 

@@ -1,7 +1,7 @@
 // renderer.h on OpenGL (GLX) for the X11 host, with CUDA-OpenGL interop.
 //
 // The video texture is written by CUDA (cudaGraphicsGLRegisterImage) and drawn with the same Catmull-Rom scaler
-// as the D3D11 renderer. Pacing: glXSwapBuffers with a swap interval of 1, then glFinish, so the engine loop
+// as the D3D12 renderer. Pacing: glXSwapBuffers with a swap interval of 1, then glFinish, so the engine loop
 // runs once per refresh with at most one frame queued.
 #include "renderer.h"
 #include "common.h"
@@ -257,7 +257,7 @@ Renderer::PresentResult Renderer::Present(bool vsync) {
     m.swapInterval = interval;
   }
   glXSwapBuffers(m.dpy, m.win);
-  glFinish();  // wait for the swap: at most one frame in flight, like the D3D11 latency waitable
+  glFinish();  // wait for the swap: at most one frame in flight, like the D3D12 latency waitable
   return PresentResult::Ok;
 }
 
@@ -309,6 +309,8 @@ void Renderer::DrawVideo(float x0, float y0, float x1, float y1) {
   m.gl.BindVertexArray(0);
   m.gl.UseProgram(0);
 }
+
+void* Renderer::NativeDevice() const { return nullptr; }
 
 double Renderer::RefreshRate() {
   double now = NowSec();

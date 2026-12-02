@@ -231,6 +231,8 @@ void Renderer::DrawVideo(float x0, float y0, float x1, float y1) {
   [m.enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 }
 
+void* Renderer::NativeDevice() const { return nullptr; }
+
 double Renderer::RefreshRate() {
   double hz = impl_->host ? impl_->host->DisplayRefreshHz() : 0;
   if (hz > 1) refreshHz_ = hz;

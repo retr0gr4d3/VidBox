@@ -12,7 +12,8 @@ how to build it, and what is still missing or untested.
 | GPU memory + kernels (`gpu/gpu.h`) | `gpu/gpu_cuda.cpp` + `gpu/kernels.cu`, or `platform/macos/gpu_metal.mm` | CUDA | CUDA | Metal compute (shared-memory buffers) |
 | H.264 decode | `decoder.cpp` (FFmpeg) | NVDEC | NVDEC | VideoToolbox |
 | Video view + input (`host.h`) | `platform/<os>/host_*` | child HWND | child X11 window, XInput2 raw motion | NSView with a CAMetalLayer |
-| Renderer (`renderer.h`) | `platform/<os>/renderer_*` | D3D11 + CUDA interop | OpenGL/GLX + CUDA interop | Metal |
+| Renderer (`renderer.h`) | `platform/<os>/renderer_*` | D3D12 + CUDA interop | OpenGL/GLX + CUDA interop | Metal |
+| DLSS Neural Rendering (`nr.h`) | `platform/win32/nr_ngx.cpp`, `nr_none.cpp` | NGX on D3D12 (optional SDK) | none | none |
 | HTTPS / WebSocket (`net.h`) | `platform/win32/net_winhttp.cpp`, `platform/posix/net_openssl.cpp` | WinHTTP | OpenSSL | OpenSSL |
 | Capture card (`capture.h`) | `platform/<os>/capture_*` | Media Foundation | V4L2 | AVFoundation |
 | Audio (`audio.h`) | `platform/win32/audio_wasapi.cpp`, `platform/posix/audio_miniaudio.cpp` | WASAPI | miniaudio (PulseAudio/PipeWire, ALSA) | miniaudio (CoreAudio) |

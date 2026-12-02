@@ -1,11 +1,11 @@
 // VidBoxCore.dll: the VidBox engine (KVM / capture card sources, NVDEC, frame generation, super resolution,
 // audio, input forwarding) behind a small C API, used by the Avalonia UI (ui/VidBox.UI).
 //
-// Threading: the engine runs on its own thread, which owns the video window and its D3D11 swap chain and paces
+// Threading: the engine runs on its own thread, which owns the video window and its D3D12 swap chain and paces
 // presentation to the display. Every function here may be called from any thread and never waits for a frame.
 // Strings are UTF-8 JSON.
 //
-// Platforms: the full engine (NVDEC + CUDA + NVIDIA VFX, D3D11) is Windows-only for now. On macOS and Linux the
+// Platforms: the full engine (NVDEC + CUDA + NVIDIA VFX, D3D12) is Windows-only for now. On macOS and Linux the
 // library builds with src/platform/engine_unsupported.cpp, which implements this same API (settings, state) and
 // reports that the video backends are not ported yet. See docs/PORTING.md.
 //

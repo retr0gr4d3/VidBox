@@ -20,6 +20,8 @@ bool Pipeline::Init(int gpuDevice, std::string* err) {
 void Pipeline::Shutdown() {
   if (srPending_.valid()) srPending_.wait();
   sr_.reset();
+  if (nrPending_.valid()) nrPending_.wait();
+  nr_.reset();
   decoder_.Shutdown();
   mjpeg_.Shutdown();
   if (rawStage_) gpu::Free(rawStage_);
@@ -103,6 +105,44 @@ void Pipeline::UpdateSuperRes(int inW, int inH) {
       return std::unique_ptr<SuperRes>();
     }
     return sr;
+  });
+}
+
+void Pipeline::UpdateNeuralRender(int w, int h) {
+  const Settings& s = GetSettings();
+  if (nrPending_.valid() && nrPending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+    auto nr = nrPending_.get();
+    if (nr && nr->Ready()) { nr_ = std::move(nr); SetNrState("Active"); }
+    else {
+      memcpy(nrFailKey_, nrPendingKey_, sizeof(nrFailKey_));
+      std::string why = NrStatus();
+      SetNrState(why.empty() ? "Failed to start (see log)" : why);
+    }
+  }
+  if (!s.nrEnabled) {
+    nr_.reset();
+    SetNrState({});
+    return;
+  }
+  int preset = std::clamp(s.nrPreset, 0, 3);
+  int key[3] = {w, h, preset};
+  if (nr_ && nr_->Matches(w, h, preset)) return;
+  if (memcmp(key, nrFailKey_, sizeof(key)) == 0) return;  // already failed with these settings
+  if (nrPending_.valid()) return;                          // start in progress
+  nr_.reset();
+  memcpy(nrPendingKey_, key, sizeof(key));
+  SetNrState("Preparing...");
+  GpuStream stream = decStream_;
+  int dev = device_;
+  nrPending_ = std::async(std::launch::async, [=]() {
+    gpu::SetDevice(dev);
+    auto nr = std::make_unique<NeuralRender>();
+    std::string err;
+    if (!nr->Init(w, h, preset, stream, &err)) {
+      LogF("neural rendering init failed: %s", err.c_str());
+      return std::unique_ptr<NeuralRender>();
+    }
+    return nr;
   });
 }
 
@@ -255,9 +295,27 @@ void Pipeline::ProcessDecoded(bool keyframe, double arrival, double t0) {
                 gpu::Copy::DeviceToDevice, decStream_);
   }
   gpu::Sync(decStream_);
+  double t3 = NowSec();
+
+  // DLSS Neural Rendering on the final-size frame. Each frame is processed on its own (reset): there are no
+  // motion vectors for captured video, so the model's temporal history would smear motion.
+  UpdateNeuralRender(dst.width, dst.height);
+  bool nrOk = false;
+  if (nr_ && nr_->Ready()) {
+    NrParams np;
+    np.style = std::max(0, s.nrStyle);
+    np.intensity = std::clamp(s.nrIntensity, 0.0f, 2.0f);
+    np.tone = std::clamp(s.nrTone, 0.0f, 2.0f);
+    np.structure = std::clamp(s.nrStructure, 0.0f, 2.0f);
+    np.skin = s.nrSkin < 0 ? -1.0f : std::min(s.nrSkin, 2.0f);
+    np.autoMask = s.nrAutoMask;
+    nrOk = nr_->Run(dst, dst, np, true);
+    gpu::Sync(decStream_);
+  }
   {
     std::lock_guard<std::mutex> sl(statMu_);
-    if (srOk) srMs_.Add((NowSec() - t2) * 1000, 0.05);
+    if (srOk) srMs_.Add((t3 - t2) * 1000, 0.05);
+    if (nrOk) nrMs_.Add((NowSec() - t3) * 1000, 0.05);
     outW_ = dst.width;
     outH_ = dst.height;
   }
@@ -369,6 +427,8 @@ PipelineStats Pipeline::Stats() {
   st.hwDecode = decoder_.HardwareAccelerated();
   st.decoderName = decoderName_;
   st.srState = srState_;
+  st.nrMs = nrMs_.value;
+  st.nrState = nrState_;
   st.lastDiff = lastDiff_;
   std::lock_guard<std::mutex> lk(mu_);
   st.uniqueInterval = uniqueInterval_;

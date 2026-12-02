@@ -8,6 +8,8 @@
 #                             Visual C++ runtime (app-local)
 #   VidBox\vfx\bin\           NVIDIA Video Effects runtime (loaded from exe\vfx, see src/vfx.cpp)
 #   VidBox\vfx\features\      only the two features VidBox uses (frame generation, super resolution)
+#   VidBox\dlss\              empty, with a README: where users put their own DLSS Neural Rendering runtime
+#                             (nvngx_dlssnr.dll), which is never shipped
 #   VidBox\licenses\          third-party licenses
 param(
   [Parameter(Mandatory)] [string]$BuildDir,
@@ -39,8 +41,24 @@ $app = Join-Path $BuildDir 'app'
 if (-not (Test-Path (Join-Path $app 'VidBox.exe'))) { throw "$app\VidBox.exe not found (build.cmd publishes it)" }
 $ffDlls = @{}
 Get-ChildItem (Join-Path $ffmpeg 'bin') -Filter *.dll | ForEach-Object { $ffDlls[$_.Name.ToLower()] = $_.FullName }
-Get-ChildItem $app | Where-Object { -not $ffDlls.ContainsKey($_.Name.ToLower()) } |
+# (dlss\ is left out: on a dev machine it holds the developer's own NR runtime.)
+Get-ChildItem $app | Where-Object { -not $ffDlls.ContainsKey($_.Name.ToLower()) -and $_.Name -ne 'dlss' } |
   ForEach-Object { Copy-Item $_.FullName $stage -Recurse -Force }
+
+# --- dlss\: an empty folder for the user's own DLSS Neural Rendering runtime ---
+$dlss = Join-Path $stage 'dlss'
+New-Item -ItemType Directory -Force $dlss | Out-Null
+@"
+DLSS 5 Neural Rendering (optional)
+==================================
+
+VidBox can run NVIDIA DLSS Neural Rendering on the video (Super resolution panel), but it does
+not include NVIDIA's runtime for it. To use it, put your own copy of
+
+    nvngx_dlssnr.dll
+
+in this folder and restart VidBox. Nothing else is needed: the NVIDIA driver supplies the rest.
+"@ | Set-Content (Join-Path $dlss 'README.txt') -Encoding utf8
 
 # --- FFmpeg: only the DLLs the engine needs, following their own dependencies ---
 $queue = [System.Collections.Generic.Queue[string]]::new()
@@ -105,6 +123,10 @@ Get-ChildItem (Join-Path $vcpkg 'share') -Directory | ForEach-Object {
   $c = Join-Path $_.FullName 'copyright'
   if (Test-Path $c) { Copy-Item $c (Join-Path $lic "$($_.Name)-copyright.txt") }
 }
+
+# --- Never ship NVIDIA NGX feature runtimes (nvngx_*.dll): users supply their own ---
+$ngx = Get-ChildItem $stage -Recurse -File -Filter 'nvngx*.dll' | Where-Object { $_.DirectoryName -notlike "$vfxOut*" }
+if ($ngx) { throw "NGX runtime DLLs must not be packaged: $($ngx.FullName -join ', ')" }
 
 # --- Zip (bsdtar ships with Windows 10+, much faster than Compress-Archive for ~1 GB) ---
 & tar.exe -a -c -f $zip -C $OutDir VidBox

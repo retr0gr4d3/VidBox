@@ -62,6 +62,16 @@ struct Settings {
   SrTarget srTarget = SrTarget::P1440;
   int srMode = 3;                  // VSR mode index (see vfx.h)
 
+  // DLSS Neural Rendering (nr.h), after super resolution
+  bool nrEnabled = false;
+  int nrStyle = 1;                 // 0 default, 1 natural, 2 cinematic, 3+ experimental
+  int nrPreset = 3;                // model preset 0..3
+  float nrIntensity = 1.0f;        // 0..2
+  float nrTone = 1.0f;             // 0..2
+  float nrStructure = 1.0f;        // 0..2
+  float nrSkin = -1.0f;            // 0..2, or -1 for the model's default
+  bool nrAutoMask = false;
+
   // Input
   bool keyboardEnabled = true;
   bool mouseEnabled = true;

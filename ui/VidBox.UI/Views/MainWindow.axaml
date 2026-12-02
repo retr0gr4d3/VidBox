@@ -79,6 +79,8 @@
                   Command="{Binding ShowViewCommand}" CommandParameter="FrameGen" ToolTip.Tip="Frame generation" />
           <Button Classes="status" Content="{Binding StatusVsr}" IsVisible="{Binding StatusVsrVisible}"
                   Command="{Binding ShowViewCommand}" CommandParameter="SuperRes" ToolTip.Tip="Super resolution" />
+          <Button Classes="status" Content="{Binding StatusNr}" IsVisible="{Binding StatusNrVisible}"
+                  Command="{Binding ShowViewCommand}" CommandParameter="SuperRes" ToolTip.Tip="DLSS Neural Rendering" />
           <Button Classes="status" Content="{Binding StatusDecoder}" Command="{Binding TogglePerfCommand}"
                   ToolTip.Tip="Decoder" />
           <Button Classes="status" Content="{Binding StatusGpu}" Command="{Binding ShowViewCommand}"
@@ -195,8 +197,8 @@
                 <Rectangle Classes="activitybadge" IsVisible="{Binding FrameGenOn}" />
               </Panel>
               <Panel>
-                <ToggleButton Classes="activity" Content="&#xE8A3;" ToolTip.Tip="Super resolution"
-                              AutomationProperties.Name="Super resolution" IsChecked="{Binding PanelSuperRes}" />
+                <ToggleButton Classes="activity" Content="&#xE8A3;" ToolTip.Tip="Super resolution and neural rendering"
+                              AutomationProperties.Name="Super resolution and neural rendering" IsChecked="{Binding PanelSuperRes}" />
                 <Rectangle Classes="activitybadge" IsVisible="{Binding SuperResOn}" />
               </Panel>
               <ToggleButton Classes="activity" Content="&#xE765;" ToolTip.Tip="Input (keyboard and mouse)"

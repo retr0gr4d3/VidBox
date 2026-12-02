@@ -4,7 +4,7 @@ using Avalonia.Platform;
 namespace VidBox.UI.Native;
 
 /// <summary>
-/// Hosts the engine's video window (a D3D11 swap chain paced by the engine thread) as a child window.
+/// Hosts the engine's video window (a D3D12 swap chain paced by the engine thread) as a child window.
 /// Nothing can be drawn over this area (it's a separate native window), so panels sit beside it.
 /// The handle is an HWND on Windows, an X11 window on Linux and an NSView on macOS (see vb_attach). Engines that
 /// have no video view yet return 0, and the default native control stays in place.

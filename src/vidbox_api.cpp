@@ -109,6 +109,10 @@ json BuildState(App& app) {
   json modes = json::array();
   for (int i = 0; i < kVsrModeCount; ++i) modes.push_back(kVsrModes[i].name);
   j["vsrModes"] = modes;
+  j["nrCompiledIn"] = NrCompiledIn();
+  j["nrAvailable"] = NrCompiledIn() && app.renderer.NativeDevice() != nullptr;
+  j["nrRuntimePresent"] = NrRuntimePresent();
+  j["nrRuntimeDir"] = NrRuntimeDir();
 
   j["hasVideo"] = app.renderer.HasVideo();
   VideoMessage m = app.CurrentVideoMessage();
@@ -184,6 +188,8 @@ json BuildState(App& app) {
                 {"hwDecode", p.hwDecode},
                 {"decoderName", p.decoderName},
                 {"srState", p.srState},
+                {"nrMs", p.nrMs},
+                {"nrState", p.nrState},
                 {"uniqueInterval", p.uniqueInterval},
                 {"kvmInterval", p.kvmInterval},
                 {"lastDiff", p.lastDiff}};
@@ -353,6 +359,7 @@ void FinishStart(Engine* e, int result) {
 // Opens the GPU in the host's view: renderer, render stream, pipeline, frame generation runtime.
 bool OpenGpu(App& app, std::string* err) {
   if (!app.renderer.Init(app.view, err)) return false;
+  NrSetDevice(app.renderer.NativeDevice());
   gpu::SetDevice(app.renderer.GpuDevice());
   app.renderStream = gpu::CreateStream();
   std::string perr;
@@ -366,6 +373,7 @@ void CloseGpu(App& app) {
   app.Shutdown();
   if (app.renderStream) gpu::DestroyStream(app.renderStream);
   app.renderStream = nullptr;
+  NrShutdownLibrary();  // after the pipeline released its NR feature, before the device goes
   app.renderer.Shutdown();
 }
 

@@ -227,12 +227,46 @@
           <TextBlock Classes="hint" Text="{Binding SrModeHint}" />
         </StackPanel>
       </Expander>
+      <Expander Header="DLSS 5 NEURAL RENDERING" IsVisible="{Binding NrShown}">
+        <StackPanel>
+          <ToggleButton Theme="{StaticResource VbSwitch}" IsChecked="{Binding NrEnabled}" IsEnabled="{Binding NrCanEnable}"
+                        Content="Neural rendering" />
+          <TextBlock Classes="hint"
+                     Text="Experimental. Relights each game frame and adds material and surface detail on your RTX GPU, after upscaling. Frames are processed one at a time, since captured video has no motion vectors." />
+          <TextBlock Classes="warning" Margin="0,6,0,0" IsVisible="{Binding NrRuntimeMissing}" Text="{Binding NrRuntimeMissingText}" />
+          <TextBlock Classes="label" Text="Style" />
+          <ComboBox ItemsSource="{Binding NrStyles}" views:Sel.Index="{Binding NrStyleIndex}" />
+          <TextBlock Classes="label" Text="{Binding NrIntensity, StringFormat='Intensity: {0:0.00}'}" />
+          <Slider Minimum="0" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="{Binding NrIntensity}" />
+          <TextBlock Classes="label" Text="{Binding NrTone, StringFormat='Lighting (local tone): {0:0.00}'}" />
+          <Slider Minimum="0" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="{Binding NrTone}" />
+          <TextBlock Classes="label" Text="{Binding NrStructure, StringFormat='Detail (local structure): {0:0.00}'}" />
+          <Slider Minimum="0" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="{Binding NrStructure}" />
+          <CheckBox IsChecked="{Binding NrSkinCustom}" Content="Set skin detail (otherwise the model decides)" />
+          <StackPanel IsVisible="{Binding NrSkinCustom}">
+            <TextBlock Classes="label" Text="{Binding NrSkin, StringFormat='Skin detail: {0:0.00}'}" />
+            <Slider Minimum="0" Maximum="2" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="{Binding NrSkin}" />
+          </StackPanel>
+          <CheckBox IsChecked="{Binding NrAutoMask}" Content="Leave HUD and menus alone (automatic mask)" />
+          <TextBlock Classes="label" Text="Model preset" />
+          <ListBox Classes="seg" views:Sel.Index="{Binding NrPresetIndex}">
+            <ListBoxItem>0</ListBoxItem>
+            <ListBoxItem>1</ListBoxItem>
+            <ListBoxItem>2</ListBoxItem>
+            <ListBoxItem>3</ListBoxItem>
+          </ListBox>
+          <TextBlock Classes="hint" Text="Preset 3 is the runtime's default. Changing it restarts the model." />
+        </StackPanel>
+      </Expander>
       <Expander Header="STATUS">
         <StackPanel Spacing="4" Margin="0,6,0,0">
           <TextBlock Text="{Binding SrState}" IsVisible="{Binding SrEnabled}"
                      Classes.success="{Binding SrStateOk}" Classes.warning="{Binding !SrStateOk}" />
           <TextBlock Text="{Binding SrSizes}" />
           <TextBlock Text="{Binding SrTime}" IsVisible="{Binding SrEnabled}" />
+          <TextBlock Text="{Binding NrState, StringFormat='Neural rendering: {0}'}" IsVisible="{Binding NrEnabled}" TextWrapping="Wrap"
+                     Classes.success="{Binding NrStateOk}" Classes.warning="{Binding !NrStateOk}" />
+          <TextBlock Text="{Binding NrTime}" IsVisible="{Binding NrEnabled}" />
         </StackPanel>
       </Expander>
     </StackPanel>

@@ -1,6 +1,6 @@
 #pragma once
 // Presents the video in the host's view, paced to the display.
-//   Windows  platform/win32/renderer_d3d11.cpp  D3D11 flip-model swap chain, CUDA-D3D11 interop
+//   Windows  platform/win32/renderer_d3d12.cpp  D3D12 flip-model swap chain, CUDA-D3D12 interop
 //   Linux    platform/linux/renderer_gl.cpp     OpenGL (GLX) on the X11 window, CUDA-OpenGL interop
 //   macOS    platform/macos/renderer_metal.mm   Metal on a CAMetalLayer, reading the pipeline's buffers directly
 #include "gpu/kernels.h"
@@ -38,6 +38,8 @@ class Renderer {
   // The GPU the pipeline must use (a CUDA device; 0 on Metal).
   int GpuDevice() const { return gpuDevice_; }
   const std::string& AdapterName() const { return adapterName_; }
+  // The graphics device other GPU stages may share (ID3D12Device* on Windows), else nullptr.
+  void* NativeDevice() const;
   bool TearingSupported() const { return tearing_; }
   // Refresh rate of the display the view is on (Hz).
   double RefreshRate();

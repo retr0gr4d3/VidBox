@@ -322,6 +322,7 @@ public sealed partial class MainViewModel : ObservableObject
                 new("DECODE", $"{s.DecodeMs:0.00} ms", s.DecoderName),
             };
             if (B("srEnabled")) list.Add(new("UPSCALE", $"{s.SrMs:0.00} ms", $"{s.OutW}x{s.OutH}"));
+            if (B("nrEnabled")) list.Add(new("NEURAL RENDER", $"{s.NrMs:0.00} ms", s.NrState == "Active" ? "DLSS NR" : s.NrState));
             if (B("fgEnabled"))
             {
                 list.Add(new("FRAME GEN", $"{p.FgMs:0.00} ms", $"x{p.Multiplier}"));
@@ -376,7 +377,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     // "on" indicators for the toolbar
     public bool FrameGenOn => B("fgEnabled");
-    public bool SuperResOn => B("srEnabled");
+    public bool SuperResOn => B("srEnabled") || B("nrEnabled");
     public bool AudioOn => _st.Audio.Active && !B("audioMuted") && (IsCaptureMode || _st.Kvm.AudioConnected);
     public string AudioIcon => B("audioMuted") ? "" : "";
     public string FullscreenIcon => IsFullscreen ? "" : "";
@@ -469,6 +470,7 @@ public sealed partial class MainViewModel : ObservableObject
             string s = $"Game {_st.Stats.UniqueFps:0} fps   Output {_st.Present.OutputFps:0} fps";
             if (B("fgEnabled")) s += $"   FG +{_st.Present.AddedLatencyMs:0} ms";
             if (B("srEnabled") && _st.Stats.SrState == "Active") s += $"   VSR {_st.Stats.OutH}p";
+            if (B("nrEnabled") && _st.Stats.NrState == "Active") s += "   DLSS NR";
             return s;
         }
     }
@@ -486,6 +488,8 @@ public sealed partial class MainViewModel : ObservableObject
     public string StatusFg => $"FG +{_st.Present.AddedLatencyMs:0} ms";
     public bool StatusVsrVisible => B("srEnabled") && _st.Stats.SrState == "Active";
     public string StatusVsr => $"VSR {_st.Stats.OutH}p";
+    public bool StatusNrVisible => B("nrEnabled") && _st.Stats.NrState == "Active";
+    public string StatusNr => "DLSS NR";
     public string StatusDecoder => _st.Stats.DecoderName.Length > 0 ? _st.Stats.DecoderName : "-";
     public string StatusGpu => _st.Gpu;
 
@@ -664,6 +668,34 @@ public sealed partial class MainViewModel : ObservableObject
     public string SrSizes => $"{_st.Stats.DecodedW}x{_st.Stats.DecodedH}  →  {_st.Stats.OutW}x{_st.Stats.OutH}";
     public string SrTime => $"Upscale time: {_st.Stats.SrMs:0.0} ms";
 
+    // ------------------------------------------------------------------ DLSS Neural Rendering (super resolution panel)
+
+    // Style values in list order (the runtime's numbering: 0 default, 1 natural, 2 cinematic, 3+ experimental).
+    private static readonly int[] NrStyleValues = [1, 2, 0, 3, 4, 5, 6];
+    public List<string> NrStyles { get; } = ["Natural", "Cinematic", "Default", "Experimental 3", "Experimental 4",
+                                             "Experimental 5", "Experimental 6"];
+    public bool NrShown => _st.NrCompiledIn;
+    public bool NrCanEnable => _st.NrAvailable && _st.NrRuntimePresent;
+    public bool NrRuntimeMissing => _st.NrCompiledIn && !_st.NrRuntimePresent;
+    public string NrRuntimeMissingText =>
+        $"VidBox doesn't include NVIDIA's Neural Rendering runtime. Put your own nvngx_dlssnr.dll in {_st.NrRuntimeDir}, then restart VidBox.";
+    public bool NrEnabled { get => B("nrEnabled"); set => Set("nrEnabled", value); }
+    public int NrStyleIndex
+    {
+        get => Math.Max(0, Array.IndexOf(NrStyleValues, I("nrStyle")));
+        set { if (value >= 0 && value < NrStyleValues.Length) Set("nrStyle", NrStyleValues[value]); }
+    }
+    public int NrPresetIndex { get => Math.Clamp(I("nrPreset"), 0, 3); set { if (value >= 0) Set("nrPreset", value); } }
+    public double NrIntensity { get => Math.Round(D("nrIntensity"), 2); set => Set("nrIntensity", Math.Round(value, 2)); }
+    public double NrTone { get => Math.Round(D("nrTone"), 2); set => Set("nrTone", Math.Round(value, 2)); }
+    public double NrStructure { get => Math.Round(D("nrStructure"), 2); set => Set("nrStructure", Math.Round(value, 2)); }
+    public bool NrSkinCustom { get => D("nrSkin") >= 0; set => Set("nrSkin", value ? 1.0 : -1.0); }
+    public double NrSkin { get => Math.Round(Math.Max(0, D("nrSkin")), 2); set => Set("nrSkin", Math.Round(value, 2)); }
+    public bool NrAutoMask { get => B("nrAutoMask"); set => Set("nrAutoMask", value); }
+    public string NrState => _st.Stats.NrState.Length > 0 ? _st.Stats.NrState : "Waiting for video";
+    public bool NrStateOk => _st.Stats.NrState == "Active";
+    public string NrTime => $"Neural rendering time: {_st.Stats.NrMs:0.0} ms";
+
     // ------------------------------------------------------------------ Keyboard panel
 
     public bool KeyboardEnabled { get => B("keyboardEnabled"); set => Set("keyboardEnabled", value); }
@@ -747,6 +779,7 @@ public sealed partial class MainViewModel : ObservableObject
                 $"{"Decode",-13}{s.DecodeMs,6:0.00} ms  {s.DecoderName}",
             };
             if (B("srEnabled")) lines.Add($"{"Upscale",-13}{s.SrMs,6:0.00} ms  {s.OutW}x{s.OutH}");
+            if (B("nrEnabled")) lines.Add($"{"Neural rend.",-13}{s.NrMs,6:0.00} ms  {s.NrState}");
             if (B("fgEnabled"))
             {
                 lines.Add($"{"Frame gen",-13}{p.FgMs,6:0.00} ms  x{p.Multiplier}");

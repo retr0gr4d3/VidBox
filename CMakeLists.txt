@@ -13,7 +13,8 @@ project(VidBox LANGUAGES C CXX)
 #
 # Engine (VIDBOX_ENGINE):
 #   native       the engine, with this platform's backends:
-#                  Windows  D3D11, Media Foundation, WASAPI, WinHTTP, CUDA + NVDEC, NVIDIA Video Effects
+#                  Windows  D3D12, Media Foundation, WASAPI, WinHTTP, CUDA + NVDEC, NVIDIA Video Effects,
+#                           DLSS Neural Rendering (NGX, optional)
 #                  Linux    OpenGL/GLX on X11, V4L2, miniaudio, OpenSSL, CUDA + NVDEC, NVIDIA Video Effects (optional)
 #                  macOS    Metal, AVFoundation, miniaudio, OpenSSL, VideoToolbox (decode, frame rate conversion,
 #                           super resolution)
@@ -25,6 +26,8 @@ project(VidBox LANGUAGES C CXX)
 #   libdatachannel  and OpenSSL from vcpkg (vcpkg.json), in vcpkg_installed/<VIDBOX_VCPKG_TRIPLET>.
 #   CUDA Toolkit    Windows and Linux.
 #   NVIDIA VFX SDK  Windows: sdk/vfx/VideoFX. Linux: VIDBOX_NVVFX_DIR (optional).
+#   NVIDIA NGX SDK  Windows, optional: VIDBOX_NGX_DIR (default sdk/ngx: include/ and lib/ from NVIDIA's DLSS SDK).
+#                   Without it, DLSS Neural Rendering is left out.
 #   miniaudio       Linux and macOS, downloaded at configure time.
 
 set(CMAKE_CXX_STANDARD 20)
@@ -144,7 +147,7 @@ else()
     set(VFX ${CMAKE_SOURCE_DIR}/sdk/vfx/VideoFX)
     list(APPEND VIDBOX_ENGINE_SOURCES
       src/platform/win32/host_win32.cpp
-      src/platform/win32/renderer_d3d11.cpp
+      src/platform/win32/renderer_d3d12.cpp
       src/platform/win32/net_winhttp.cpp
       src/platform/win32/capture_mf.cpp
       src/platform/win32/audio_wasapi.cpp
@@ -157,6 +160,18 @@ else()
     # Feature headers (installed by install_feature.ps1) live under features/<name>/include.
     file(GLOB VFX_FEATURE_INCLUDES LIST_DIRECTORIES true ${VFX}/features/*/include)
     set(VIDBOX_VFX_INCLUDES ${VFX}/nvvfx/include ${VFX_FEATURE_INCLUDES})
+    # DLSS Neural Rendering through NGX, when NVIDIA's NGX SDK (from the DLSS SDK) is present.
+    set(VIDBOX_NGX_DIR ${CMAKE_SOURCE_DIR}/sdk/ngx CACHE PATH "NVIDIA NGX SDK (DLSS SDK include/ and lib/)")
+    set(VIDBOX_NGX_LIB ${VIDBOX_NGX_DIR}/lib/Windows_x86_64/x64/nvsdk_ngx_d.lib)
+    if(EXISTS ${VIDBOX_NGX_DIR}/include/nvsdk_ngx.h AND EXISTS ${VIDBOX_NGX_LIB})
+      message(STATUS "DLSS Neural Rendering: NGX SDK at ${VIDBOX_NGX_DIR}")
+      list(APPEND VIDBOX_ENGINE_SOURCES src/platform/win32/nr_ngx.cpp)
+      list(APPEND VIDBOX_VFX_INCLUDES ${VIDBOX_NGX_DIR}/include)
+      set(VIDBOX_HAVE_NGX ON)
+    else()
+      message(STATUS "DLSS Neural Rendering: off (no NGX SDK in ${VIDBOX_NGX_DIR}, see README)")
+      list(APPEND VIDBOX_ENGINE_SOURCES src/nr_none.cpp)
+    endif()
   elseif(APPLE)
     list(APPEND VIDBOX_ENGINE_SOURCES
       src/platform/macos/host_cocoa.mm
@@ -165,6 +180,7 @@ else()
       src/platform/macos/capture_avf.mm
       src/platform/macos/vfx_apple.mm
       src/platform/macos/secret_keychain.mm
+      src/nr_none.cpp
       src/platform/macos/keymap_mac.cpp
       src/platform/posix/net_openssl.cpp
       src/platform/posix/audio_miniaudio.cpp)
@@ -175,6 +191,7 @@ else()
       src/platform/linux/capture_v4l2.cpp
       src/platform/linux/keymap_evdev.cpp
       src/platform/linux/secret_libsecret.cpp
+      src/nr_none.cpp
       src/platform/posix/net_openssl.cpp
       src/platform/posix/audio_miniaudio.cpp
       src/gpu/gpu_cuda.cpp
@@ -221,7 +238,10 @@ else()
   if(WIN32)
     target_compile_definitions(VidBoxCore PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
     target_link_libraries(VidBoxCore PRIVATE
-      d3d11 dxgi d3dcompiler winhttp crypt32 winmm mfplat mf mfreadwrite mfuuid ole32 shell32)
+      d3d12 dxgi d3dcompiler winhttp crypt32 winmm mfplat mf mfreadwrite mfuuid ole32 shell32)
+    if(VIDBOX_HAVE_NGX)
+      target_link_libraries(VidBoxCore PRIVATE ${VIDBOX_NGX_LIB} advapi32 version)
+    endif()
     # FFmpeg runtime DLLs next to VidBoxCore.dll (the UI build copies them next to the exe).
     file(GLOB FFMPEG_RUNTIME ${VIDBOX_FFMPEG_DIR}/bin/*.dll)
   else()
