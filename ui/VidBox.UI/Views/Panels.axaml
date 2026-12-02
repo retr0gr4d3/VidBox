@@ -372,6 +372,56 @@
           <Button Classes="wide danger" Margin="0,10,0,0" Content="{Binding LogoutText}" Command="{Binding LogoutCommand}" />
         </StackPanel>
       </Expander>
+      <Expander Header="DISCORD PRESENCE">
+        <StackPanel>
+          <ToggleButton Theme="{StaticResource VbSwitch}" IsChecked="{Binding PresenceEnabled}" Content="Show my Xbox activity on Discord" />
+          <TextBlock Classes="hint"
+                     Text="Shows the game you're playing on your Xbox as your Discord status, with its art, achievements and gamerscore. Needs the Discord app running on this computer. Works while VidBox is open." />
+
+          <!-- the current activity -->
+          <Border Classes="card" Margin="0,8,0,0" Padding="8" IsVisible="{Binding HasPresenceGame}">
+            <Grid ColumnDefinitions="Auto,*">
+              <Image Width="56" Height="56" Margin="0,0,10,0" Source="{Binding PresenceArt}" IsVisible="{Binding HasPresenceArt}"
+                     Stretch="UniformToFill" VerticalAlignment="Top" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock Classes="label" Text="{Binding PresenceGame}" TextWrapping="Wrap" />
+                <TextBlock Classes="hint" Margin="0" Text="{Binding PresenceDetail}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Grid>
+          </Border>
+          <StackPanel Spacing="2" Margin="0,6,0,0" IsVisible="{Binding ShowPresenceStatus}">
+            <TextBlock Text="{Binding PresenceDiscordStatus}" TextWrapping="Wrap"
+                       Classes.success="{Binding PresenceDiscordOk}" Classes.warning="{Binding !PresenceDiscordOk}" />
+            <TextBlock Text="{Binding PresenceXboxStatus}" TextWrapping="Wrap"
+                       Classes.success="{Binding PresenceXboxOk}" Classes.warning="{Binding !PresenceXboxOk}" />
+          </StackPanel>
+
+          <!-- Microsoft account -->
+          <TextBlock Classes="label" Margin="0,10,0,0" Text="Microsoft account" />
+          <TextBlock Text="{Binding XboxAccountText}" TextWrapping="Wrap" />
+          <Button Classes="wide accent" Margin="0,6,0,0" Content="Link Microsoft account" IsVisible="{Binding XboxNotLinked}"
+                  Command="{Binding LinkXboxCommand}" />
+          <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding XboxLinking}">
+            <TextBlock Classes="hint" Text="{Binding LinkInstructions}" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding LinkCode}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
+                                 IsVisible="{Binding HasLinkCode}" />
+            <Button Classes="wide accent" Content="Open the sign-in page" IsVisible="{Binding HasLinkCode}"
+                    Command="{Binding OpenLinkPageCommand}" />
+            <Button Classes="wide" Content="Cancel" Command="{Binding CancelLinkXboxCommand}" />
+          </StackPanel>
+          <TextBlock Classes="warning" Margin="0,4,0,0" Text="{Binding LinkError}" IsVisible="{Binding HasLinkError}" TextWrapping="Wrap" />
+          <Button Classes="wide" Margin="0,6,0,0" Content="Unlink" IsVisible="{Binding XboxLinked}" Command="{Binding UnlinkXboxCommand}" />
+
+          <!-- what to show -->
+          <TextBlock Classes="label" Margin="0,10,0,0" Text="Show" />
+          <CheckBox IsChecked="{Binding PresenceShowAchievements}" Content="Achievements for the game" />
+          <CheckBox IsChecked="{Binding PresenceShowGamerscore}" Content="Gamerscore" />
+          <CheckBox IsChecked="{Binding PresenceShowHome}" Content="Xbox Home when not in a game" />
+          <CheckBox IsChecked="{Binding PresenceShowStream}" Content="VidBox resolution and frame rate" />
+          <CheckBox IsChecked="{Binding PresenceShowButtons}" Content="&quot;View on Xbox&quot; button" />
+          <TextBlock Classes="hint" Text="The game's own status text (for example the mode or map) is shown when the game reports one." />
+        </StackPanel>
+      </Expander>
       <Expander Header="ABOUT">
         <StackPanel Spacing="2" Margin="0,6,0,0">
           <TextBlock Classes="hint" Text="{Binding GpuText}" />

@@ -216,6 +216,7 @@ build\app\VidBox.exe --capture-test
 | DLSS 5 Neural Rendering (NGX feature 18) on each real frame, after VSR | `src/platform/win32/nr_ngx.cpp`, `src/pipeline.cpp` |
 | D3D12 on the RTX GPU, CUDA/D3D12 interop (shared textures and fences) | `src/platform/win32/renderer_d3d12.cpp` |
 | Engine thread, video window, C API for the app | `src/vidbox_api.cpp`, `src/core.cpp` |
+| Discord Rich Presence from Xbox Live (Microsoft sign-in, presence, titlehub, Discord IPC) | `ui/VidBox.UI/Presence/` |
 | UI (Avalonia, VS Code-style workbench) | `ui/VidBox.UI` |
 
 A 30 fps game reaches the KVM as a 60 Hz signal with every frame shown twice. VidBox compares each decoded
@@ -246,6 +247,25 @@ intensity, lighting, detail, skin detail, an automatic HUD mask, and the model p
 - **Limitation.** Each frame is processed on its own. The model can use motion vectors to stay stable over time, but
   captured video has none, so none are passed yet. An optical-flow source for them could be added later.
 - **Check it.** When the runtime is in place, `VidBox.exe --selftest` also times NR at 1080p, 1440p and 4K.
+
+## Discord presence
+
+VidBox can show what you're playing on your Xbox as your Discord status: the game's name and art, the game's own
+status text when it reports one (mode, map), your achievements and gamerscore for it, how long you've been playing,
+and optionally VidBox's output resolution and frame rate. Turn it on under Settings → Discord presence and link the
+Microsoft account you use on the Xbox. It runs while VidBox is open and needs the Discord desktop app on the same
+computer. It works in both modes and on every platform.
+
+VidBox has its own Discord application ("Xbox") and Microsoft app registration built in
+(`PresenceSettings.cs`); both are public IDs, not secrets, so users don't set anything up. A fork can register its
+own and change the constants, or set `discordAppId` / `microsoftClientId` in `presence.json`. The Microsoft
+registration is for personal accounts with "Allow public client flows" on and no secret: VidBox signs in with the
+device code flow (you enter a code at microsoft.com/link).
+
+The sign-in asks for `XboxLive.signin` and `offline_access` only. The refresh token is saved in
+`xbox-account.bin` in the settings folder, encrypted for your Windows account (on Linux and macOS readable only by
+you); Unlink deletes it. Xbox Live presence is checked every 15 seconds and the game's achievements every 3 minutes.
+`presence.log` in the settings folder records what was sent and any errors.
 
 ## Not done yet
 

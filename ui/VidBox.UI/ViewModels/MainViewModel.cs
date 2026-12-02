@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VidBox.UI.Native;
+using VidBox.UI.Presence;
 
 namespace VidBox.UI.ViewModels;
 
@@ -23,6 +24,7 @@ public sealed partial class MainViewModel : ObservableObject
     private EngineState _st = new();
     private bool _refreshing;   // ignore control write-backs caused by our own refresh
     private bool _seeded;
+    private readonly PresenceService _presence = new();
 
     public MainViewModel(Engine engine, string? startupWarning)
     {
@@ -43,6 +45,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Shutdown()
     {
         _timer.Stop();
+        _presence.Dispose();
         _engine.Stop();
     }
 
@@ -63,6 +66,7 @@ public sealed partial class MainViewModel : ObservableObject
                 _seeded = true;
             }
             UpdateLists();
+            _presence.StreamInfo = StreamSummary();
             if (!PanelAvailable(Panel)) Panel = PanelKind.None;
             OnPropertyChanged(string.Empty);
         }
@@ -806,6 +810,110 @@ public sealed partial class MainViewModel : ObservableObject
     public string VfxText => IsApple
         ? $"Frame generation: {(_st.VfxAvailable ? _st.VfxBackend : "unavailable (needs macOS 15.4)")}"
         : $"NVIDIA VFX SDK: {(_st.VfxAvailable ? _st.VfxSdkDir : "not found")}";
+
+    // ------------------------------------------------------------------ Discord presence (Settings panel)
+
+    private PresenceStatus Ps => _presence.Status;
+    private void ChangePresence(Action<PresenceSettings> change)
+    {
+        if (_refreshing) return;
+        _presence.Change(change);
+        OnPropertyChanged(string.Empty);
+    }
+
+    public bool PresenceEnabled { get => _presence.Settings.Enabled; set => ChangePresence(p => p.Enabled = value); }
+    public bool PresenceShowAchievements { get => _presence.Settings.ShowAchievements; set => ChangePresence(p => p.ShowAchievements = value); }
+    public bool PresenceShowGamerscore { get => _presence.Settings.ShowGamerscore; set => ChangePresence(p => p.ShowGamerscore = value); }
+    public bool PresenceShowHome { get => _presence.Settings.ShowHome; set => ChangePresence(p => p.ShowHome = value); }
+    public bool PresenceShowStream { get => _presence.Settings.ShowStream; set => ChangePresence(p => p.ShowStream = value); }
+    public bool PresenceShowButtons { get => _presence.Settings.ShowButtons; set => ChangePresence(p => p.ShowButtons = value); }
+
+    public bool XboxLinked => Ps.Linked;
+    public bool XboxNotLinked => !Ps.Linked && !Ps.Linking;
+    public string XboxAccountText => Ps.Linked ? (Ps.Gamertag.Length > 0 ? $"Linked: {Ps.Gamertag}" : "Linked") : "No Microsoft account linked";
+    public bool XboxLinking => Ps.Linking;
+    public bool HasLinkCode => Ps.LinkCode.Length > 0;
+    public string LinkCode => Ps.LinkCode;
+    public string LinkInstructions => HasLinkCode
+        ? $"Go to {Ps.LinkUrl.Replace("https://", "")} and enter this code, then sign in with the account you use on your Xbox:"
+        : "Asking Microsoft for a sign-in code...";
+    public string LinkError => Ps.LinkError;
+    public bool HasLinkError => Ps.LinkError.Length > 0;
+
+    public bool ShowPresenceStatus => PresenceEnabled;
+    public string PresenceDiscordStatus => Ps.Discord.Length > 0 ? $"Discord: {Ps.Discord}" : "Discord: connecting...";
+    public bool PresenceDiscordOk => Ps.DiscordOk;
+    public string PresenceXboxStatus => Ps.Xbox.Length > 0 ? $"Xbox: {Ps.Xbox}" : "Xbox: checking...";
+    public bool PresenceXboxOk => Ps.XboxOk;
+    public bool HasPresenceGame => PresenceEnabled && Ps.Game.Length > 0;
+    public string PresenceGame => Ps.Game;
+    public string PresenceDetail => Ps.Detail;
+
+    private byte[]? _artBytes;
+    private Avalonia.Media.Imaging.Bitmap? _art;
+    public Avalonia.Media.Imaging.Bitmap? PresenceArt
+    {
+        get
+        {
+            byte[]? bytes = HasPresenceGame ? Ps.Art : null;
+            if (!ReferenceEquals(bytes, _artBytes))
+            {
+                _artBytes = bytes;
+                _art?.Dispose();
+                _art = null;
+                if (bytes is not null)
+                {
+                    try
+                    {
+                        using var ms = new MemoryStream(bytes);
+                        _art = Avalonia.Media.Imaging.Bitmap.DecodeToWidth(ms, 128);
+                    }
+                    catch (Exception) { _art = null; }  // not an image Avalonia can decode: just no picture
+                }
+            }
+            return _art;
+        }
+    }
+    public bool HasPresenceArt => PresenceArt is not null;
+
+    [RelayCommand]
+    private void LinkXbox() => _presence.StartLink();
+
+    [RelayCommand]
+    private void CancelLinkXbox()
+    {
+        _presence.CancelLink();
+    }
+
+    [RelayCommand]
+    private void OpenLinkPage() => OpenUrl(_presence.LinkPageUrl);
+
+    [RelayCommand]
+    private void UnlinkXbox() => _presence.Unlink();
+
+    [RelayCommand]
+    private void OpenUrl(string url)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+            else
+                System.Diagnostics.Process.Start(OperatingSystem.IsMacOS() ? "open" : "xdg-open", url);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
+    /// <summary>VidBox's output for the presence ("2160p · 120 fps with frame generation"), rounded so it doesn't flicker.</summary>
+    private string? StreamSummary()
+    {
+        if (!IsMain || _st.Stats.OutH <= 0 || _st.Present.OutputFps < 1) return null;
+        int fps = (int)(Math.Round(_st.Present.OutputFps / 5) * 5);
+        string text = $"{_st.Stats.OutH}p {fps} fps";
+        if (B("fgEnabled")) text += " with frame generation";
+        if (B("nrEnabled") && _st.Stats.NrState == "Active") text += " · DLSS NR";
+        return text;
+    }
 
     [RelayCommand]
     private void ForgetPassword() => _engine.Send("forgetPassword");
