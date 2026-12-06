@@ -396,21 +396,33 @@
                        Classes.success="{Binding PresenceXboxOk}" Classes.warning="{Binding !PresenceXboxOk}" />
           </StackPanel>
 
-          <!-- Microsoft account -->
-          <TextBlock Classes="label" Margin="0,10,0,0" Text="Microsoft account" />
+          <!-- Xbox account, through OpenXBL -->
+          <TextBlock Classes="label" Margin="0,10,0,0" Text="Xbox account (OpenXBL)" />
           <TextBlock Text="{Binding XboxAccountText}" TextWrapping="Wrap" />
-          <Button Classes="wide accent" Margin="0,6,0,0" Content="Link Microsoft account" IsVisible="{Binding XboxNotLinked}"
-                  Command="{Binding LinkXboxCommand}" />
-          <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding XboxLinking}">
-            <TextBlock Classes="hint" Text="{Binding LinkInstructions}" TextWrapping="Wrap" />
-            <SelectableTextBlock Text="{Binding LinkCode}" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                 IsVisible="{Binding HasLinkCode}" />
-            <Button Classes="wide accent" Content="Open the sign-in page" IsVisible="{Binding HasLinkCode}"
-                    Command="{Binding OpenLinkPageCommand}" />
-            <Button Classes="wide" Content="Cancel" Command="{Binding CancelLinkXboxCommand}" />
+          <StackPanel Spacing="6" Margin="0,6,0,0" IsVisible="{Binding XboxNotLinked}">
+            <TextBlock Classes="hint" Margin="0" TextWrapping="Wrap"
+                       Text="VidBox reads your Xbox activity through OpenXBL, a free third-party Xbox Live service. Sign in at xbl.io with the Microsoft account you use on your Xbox, create a personal API key on the dashboard, and paste it here." />
+            <Button Classes="wide" Content="Open xbl.io dashboard" Command="{Binding OpenUrlCommand}" CommandParameter="https://xbl.io/dashboard" />
+            <TextBox Text="{Binding ApiKeyInput}" PasswordChar="●" PlaceholderText="OpenXBL API key">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding SaveApiKeyCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+            <Button Classes="wide accent" Content="Save key" Command="{Binding SaveApiKeyCommand}" IsEnabled="{Binding CanSaveKey}" />
           </StackPanel>
+          <TextBlock Classes="hint" Text="Checking the key..." IsVisible="{Binding XboxLinking}" />
           <TextBlock Classes="warning" Margin="0,4,0,0" Text="{Binding LinkError}" IsVisible="{Binding HasLinkError}" TextWrapping="Wrap" />
-          <Button Classes="wide" Margin="0,6,0,0" Content="Unlink" IsVisible="{Binding XboxLinked}" Command="{Binding UnlinkXboxCommand}" />
+          <Button Classes="wide" Margin="0,6,0,0" Content="Remove key" IsVisible="{Binding XboxLinked}" Command="{Binding UnlinkXboxCommand}" />
+          <TextBlock Classes="hint" TextWrapping="Wrap" IsVisible="{Binding XboxLinked}"
+                     Text="OpenXBL's free plan allows 150 requests an hour, so VidBox checks about every 30 seconds. Paid plans are checked more often." />
+
+          <!-- the name -->
+          <TextBlock Classes="label" Margin="0,10,0,0" Text="Name" />
+          <TextBox Text="{Binding PresenceCustomName}" PlaceholderText="Xbox" MaxLength="128" />
+          <TextBlock Classes="hint" TextWrapping="Wrap"
+                     Text="Shown at the top of your presence, as in &quot;Playing Xbox&quot;. Leave empty for Xbox. {game}, {device} and {gamertag} are filled in, for example &quot;{game} on {device}&quot;." />
+          <TextBlock Classes="label" Margin="0,8,0,0" Text="Member list and status show" />
+          <ComboBox ItemsSource="{Binding PresenceStatusChoices}" views:Sel.Index="{Binding PresenceStatusShows}" />
 
           <!-- what to show -->
           <TextBlock Classes="label" Margin="0,10,0,0" Text="Show" />

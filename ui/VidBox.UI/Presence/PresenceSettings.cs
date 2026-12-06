@@ -6,34 +6,37 @@ using VidBox.UI.Native;
 namespace VidBox.UI.Presence;
 
 /// <summary>
-/// Discord presence options, kept by the UI in presence.json next to the engine's settings. The Microsoft refresh
-/// token is kept separately in xbox-account.bin, encrypted for the current Windows user (DPAPI); on Linux and macOS
+/// Discord presence options, kept by the UI in presence.json next to the engine's settings. The user's OpenXBL API
+/// key is kept separately in openxbl-key.bin, encrypted for the current Windows user (DPAPI); on Linux and macOS
 /// it's a file only the user can read.
 /// </summary>
 public sealed class PresenceSettings
 {
     /// <summary>
-    /// VidBox's own Discord application ("Xbox") and Microsoft app registration (personal accounts, public client
-    /// flows). Both are public identifiers, not secrets. discordAppId / microsoftClientId in presence.json override
-    /// them (for forks that register their own).
+    /// VidBox's own Discord application ("Xbox"): a public identifier, not a secret. discordAppId in presence.json
+    /// overrides it (for forks that create their own).
     /// </summary>
     public const string DefaultDiscordAppId = "1577766352679084175";
-    public const string DefaultMicrosoftClientId = "bb400915-7189-423f-a45b-ffd895de001b";
 
     public bool Enabled { get; set; }
     public string DiscordAppId { get; set; } = "";
-    public string MicrosoftClientId { get; set; } = "";
     public bool ShowAchievements { get; set; } = true;
     public bool ShowGamerscore { get; set; } = true;
     public bool ShowHome { get; set; } = true;
     public bool ShowStream { get; set; }
     public bool ShowButtons { get; set; } = true;
+    /// <summary>
+    /// The name at the top of the presence ("Playing ..."), in place of the Discord application's name. Empty =
+    /// the application's name ("Xbox"). {game}, {device} and {gamertag} are filled in.
+    /// </summary>
+    public string CustomName { get; set; } = "";
+    /// <summary>What the member list and profile status line show: 0 = the game ("Playing Halo Infinite"), 1 = the name.</summary>
+    public int StatusShows { get; set; }
 
     public string EffectiveDiscordAppId => DiscordAppId.Trim() is { Length: > 0 } id ? id : DefaultDiscordAppId;
-    public string EffectiveMicrosoftClientId => MicrosoftClientId.Trim() is { Length: > 0 } id ? id : DefaultMicrosoftClientId;
 
     private static string FilePath => Path.Combine(Paths.DataDir, "presence.json");
-    private static string TokenPath => Path.Combine(Paths.DataDir, "xbox-account.bin");
+    private static string KeyPath => Path.Combine(Paths.DataDir, "openxbl-key.bin");
 
     public PresenceSettings Clone() => (PresenceSettings)MemberwiseClone();
 
@@ -47,12 +50,13 @@ public sealed class PresenceSettings
             string S(string k) => o[k] is JsonValue v && v.TryGetValue(out string? x) ? x : "";
             s.Enabled = B("enabled", false);
             s.DiscordAppId = S("discordAppId");
-            s.MicrosoftClientId = S("microsoftClientId");
             s.ShowAchievements = B("showAchievements", true);
             s.ShowGamerscore = B("showGamerscore", true);
             s.ShowHome = B("showHome", true);
             s.ShowStream = B("showStream", false);
             s.ShowButtons = B("showButtons", true);
+            s.CustomName = S("customName");
+            s.StatusShows = o["statusShows"] is JsonValue ss && ss.TryGetValue(out int st) && st is 0 or 1 ? st : 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         return s;
@@ -64,12 +68,13 @@ public sealed class PresenceSettings
         {
             ["enabled"] = Enabled,
             ["discordAppId"] = DiscordAppId.Trim(),
-            ["microsoftClientId"] = MicrosoftClientId.Trim(),
             ["showAchievements"] = ShowAchievements,
             ["showGamerscore"] = ShowGamerscore,
             ["showHome"] = ShowHome,
             ["showStream"] = ShowStream,
             ["showButtons"] = ShowButtons,
+            ["customName"] = CustomName,
+            ["statusShows"] = StatusShows,
         };
         try
         {
@@ -79,18 +84,17 @@ public sealed class PresenceSettings
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    // ------------------------------------------------------------------ linked account
+    // ------------------------------------------------------------------ OpenXBL API key
 
-    /// <summary>The saved account: the client ID it was linked with and its refresh token, or null.</summary>
-    public static (string clientId, string refreshToken)? LoadAccount()
+    public static string? LoadApiKey()
     {
         try
         {
-            if (!File.Exists(TokenPath)) return null;
-            byte[] data = File.ReadAllBytes(TokenPath);
+            if (!File.Exists(KeyPath)) return null;
+            byte[] data = File.ReadAllBytes(KeyPath);
             if (OperatingSystem.IsWindows()) data = Dpapi(data, protect: false);
-            string[] parts = Encoding.UTF8.GetString(data).Split('\n', 2);
-            return parts.Length == 2 && parts[1].Length > 0 ? (parts[0], parts[1]) : null;
+            string key = Encoding.UTF8.GetString(data).Trim();
+            return key.Length > 0 ? key : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         {
@@ -98,19 +102,19 @@ public sealed class PresenceSettings
         }
     }
 
-    public static void SaveAccount(string clientId, string refreshToken)
+    public static void SaveApiKey(string key)
     {
-        byte[] data = Encoding.UTF8.GetBytes(clientId + "\n" + refreshToken);
+        byte[] data = Encoding.UTF8.GetBytes(key);
         if (OperatingSystem.IsWindows()) data = Dpapi(data, protect: true);
         Directory.CreateDirectory(Paths.DataDir);
         if (OperatingSystem.IsWindows())
         {
-            File.WriteAllBytes(TokenPath, data);
+            File.WriteAllBytes(KeyPath, data);
         }
         else
         {
-            File.Delete(TokenPath);
-            using var f = new FileStream(TokenPath, new FileStreamOptions
+            File.Delete(KeyPath);
+            using var f = new FileStream(KeyPath, new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
@@ -120,9 +124,9 @@ public sealed class PresenceSettings
         }
     }
 
-    public static void DeleteAccount()
+    public static void DeleteApiKey()
     {
-        try { File.Delete(TokenPath); }
+        try { File.Delete(KeyPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
@@ -154,7 +158,7 @@ public sealed class PresenceSettings
         {
             var inBlob = new DataBlob { Size = input.Length, Data = pin.AddrOfPinnedObject() };
             bool ok = protect
-                ? CryptProtectData(ref inBlob, "VidBox Xbox account", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UiForbidden, out DataBlob outBlob)
+                ? CryptProtectData(ref inBlob, "VidBox OpenXBL key", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UiForbidden, out DataBlob outBlob)
                 : CryptUnprotectData(ref inBlob, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UiForbidden, out outBlob);
             if (!ok) throw new System.Security.Cryptography.CryptographicException(Marshal.GetLastWin32Error());
             try

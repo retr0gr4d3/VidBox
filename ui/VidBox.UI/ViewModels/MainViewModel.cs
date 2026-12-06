@@ -827,16 +827,24 @@ public sealed partial class MainViewModel : ObservableObject
     public bool PresenceShowHome { get => _presence.Settings.ShowHome; set => ChangePresence(p => p.ShowHome = value); }
     public bool PresenceShowStream { get => _presence.Settings.ShowStream; set => ChangePresence(p => p.ShowStream = value); }
     public bool PresenceShowButtons { get => _presence.Settings.ShowButtons; set => ChangePresence(p => p.ShowButtons = value); }
+    public string PresenceCustomName { get => _presence.Settings.CustomName; set => ChangePresence(p => p.CustomName = value ?? ""); }
+    public List<string> PresenceStatusChoices { get; } = new() { "The game (Playing Halo Infinite)", "The name above" };
+    public int PresenceStatusShows
+    {
+        get => _presence.Settings.StatusShows;
+        set { if (value is 0 or 1 && value != PresenceStatusShows) ChangePresence(p => p.StatusShows = value); }
+    }
 
     public bool XboxLinked => Ps.Linked;
-    public bool XboxNotLinked => !Ps.Linked && !Ps.Linking;
-    public string XboxAccountText => Ps.Linked ? (Ps.Gamertag.Length > 0 ? $"Linked: {Ps.Gamertag}" : "Linked") : "No Microsoft account linked";
+    public bool XboxNotLinked => !Ps.Linked;
+    public string XboxAccountText => Ps.Linked
+        ? (Ps.Gamertag.Length > 0 ? $"Connected to OpenXBL as {Ps.Gamertag}" : "OpenXBL key saved")
+        : "No OpenXBL key entered";
     public bool XboxLinking => Ps.Linking;
-    public bool HasLinkCode => Ps.LinkCode.Length > 0;
-    public string LinkCode => Ps.LinkCode;
-    public string LinkInstructions => HasLinkCode
-        ? $"Go to {Ps.LinkUrl.Replace("https://", "")} and enter this code, then sign in with the account you use on your Xbox:"
-        : "Asking Microsoft for a sign-in code...";
+    public bool CanSaveKey => !Ps.Linking && _apiKeyInput.Trim().Length > 0;
+    private string _apiKeyInput = "";
+    /// <summary>What's typed in the key box; saved (and then cleared) by Save key.</summary>
+    public string ApiKeyInput { get => _apiKeyInput; set => SetProperty(ref _apiKeyInput, value); }
     public string LinkError => Ps.LinkError;
     public bool HasLinkError => Ps.LinkError.Length > 0;
 
@@ -877,16 +885,12 @@ public sealed partial class MainViewModel : ObservableObject
     public bool HasPresenceArt => PresenceArt is not null;
 
     [RelayCommand]
-    private void LinkXbox() => _presence.StartLink();
-
-    [RelayCommand]
-    private void CancelLinkXbox()
+    private void SaveApiKey()
     {
-        _presence.CancelLink();
+        if (!CanSaveKey) return;
+        _presence.SetApiKey(_apiKeyInput);
+        ApiKeyInput = "";
     }
-
-    [RelayCommand]
-    private void OpenLinkPage() => OpenUrl(_presence.LinkPageUrl);
 
     [RelayCommand]
     private void UnlinkXbox() => _presence.Unlink();
